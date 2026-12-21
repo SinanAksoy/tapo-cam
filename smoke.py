@@ -42,7 +42,7 @@ def payloads(mode):
     return [part for part in re.split(b"\x00\x00\x00?\x01", encoded) if part]
 
 
-def serve(listener, mode, packets):
+def serve(listener, mode, packets, pause=False):
     with listener.accept()[0] as client:
         client.settimeout(8)
         req = client.makefile("rb")
@@ -81,6 +81,8 @@ def serve(listener, mode, packets):
         seq = 0
         try:
             for i in range(40):
+                if pause and i == 24:
+                    time.sleep(6)
                 if i == 2:
                     send(1, struct.pack("!BBHIIIIII", 128, 200, 6, 123,
                                         EPOCH + 2208988800, 1 << 31, 0, seq, 0))
@@ -93,15 +95,15 @@ def serve(listener, mode, packets):
             return
 
 
-def test(mode):
+def test(mode, vpn=False):
     packets = payloads(mode)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
-        thread = threading.Thread(target=serve, args=(listener, mode, packets), daemon=True)
+        thread = threading.Thread(target=serve, args=(listener, mode, packets, vpn), daemon=True)
         thread.start()
         url = "rtsp://127.0.0.1:%s/test" % listener.getsockname()[1]
-        result = subprocess.run([sys.executable, str(Path(__file__).with_name("reader.py")), mode],
+        result = subprocess.run([sys.executable, str(Path(__file__).with_name("reader.py")), "vpn" if vpn else mode],
                                 input=(url+"\n").encode(), stdout=subprocess.PIPE, timeout=18, check=True)
         thread.join(2)
     result.stdout = io.BytesIO(result.stdout)
@@ -110,6 +112,9 @@ def test(mode):
     times = [s for _, s in samples if s]
     assert abs(times[0] - (EPOCH*1000000 + 533333)) <= 2, times
     assert times and all(0 <= t - EPOCH*1000000 - 500000 < 1400000 for t in times), times
+    if vpn:
+        assert len(samples) == 40 and len(times) >= 37
+        assert all(camera.unwrap_still(jpeg)==packets[0][8:] for jpeg,_ in samples)
     if mode != "8":
         assert len(times)>2 and abs(times[2]-times[1]-1000000/(6 if mode=="1" else 15))<2, times
     jpeg = camera.unwrap_still(samples[0][0])
@@ -120,9 +125,10 @@ def test(mode):
     assert (frame.width, frame.height) == (320, 176)
     pixels = bytes(frame.planes[0])
     assert abs(pixels[40]-pixels[280]) > 120
-    print("Stream", mode, "passed", len(samples), "frames, RTCP", times[0])
+    print("Stream", "VPN" if vpn else mode, "passed", len(samples), "frames, RTCP", times[0])
 
 
 if __name__ == "__main__":
     for stream in "218":
         test(stream)
+    test("8", vpn=True)

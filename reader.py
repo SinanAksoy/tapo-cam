@@ -24,13 +24,28 @@ def jpeg_encoder(frame, fps):
     return enc
 
 
+def decoded_frames(source, stream):
+    for packet in source.demux(stream):
+        try:
+            yield from packet.decode()
+        except av.error.InvalidDataError:
+            # A damaged packet need not take down an otherwise usable session.
+            continue
+
+
 def read(url, mode):
     fps = 6 if mode == "1" else 15
     options = {"rtsp_transport": "tcp", "allowed_media_types": "video",
                "analyzeduration": "250000", "probesize": "500000"}
     start = time.monotonic()
-    with av.open(url, options=options, timeout=(8, 5)) as source:
+    with av.open(url, options=options, timeout=(25, 18)) as source:
         stream = source.streams.video[0]
+        if mode == "vpn":
+            # Keep one stream8 session open. Each JPEG is independently decodable.
+            for packet in source.demux(stream):
+                if packet.size:
+                    yield bytes(packet), stamp(source.start_time_realtime, packet)
+            return
         if mode == "8":
             for packet in source.demux(stream):
                 if packet.size and (source.start_time_realtime is not None or
@@ -43,7 +58,7 @@ def read(url, mode):
         encoder = None
         due = None
         index = 0
-        for frame in source.decode(stream):
+        for frame in decoded_frames(source, stream):
             # Sample by presentation time, keeping the selected frame's original PTS.
             if frame.pts is not None and frame.time_base is not None:
                 us = round(frame.pts * frame.time_base * 1_000_000)

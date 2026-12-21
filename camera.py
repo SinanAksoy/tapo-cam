@@ -60,7 +60,8 @@ def control(d):
  return {}
 
 def video(n):
- url=f'rtsp://{quote(username,safe="")}:{quote(password,safe="")}@{ip}:554/stream{n}'
+ stream='8' if n=='vpn' else n
+ url=f'rtsp://{quote(username,safe="")}:{quote(password,safe="")}@{ip}:554/stream{stream}'
  proc=subprocess.Popen([sys.executable,str(Path(__file__).resolve().with_name('reader.py')),n],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  proc.stdin.write((url+'\n').encode())
  proc.stdin.close()
@@ -89,6 +90,26 @@ def frames(proc):
   if len(frame)!=size or not frame.startswith(b'\xff\xd8'):return
   yield frame,stamp
 
+def latest(proc,connection):
+ # Drain the reader independently. One waiting frame bounds local latency.
+ import queue,select
+ pending=queue.Queue(maxsize=1)
+ done=threading.Event()
+ def pump():
+  try:
+   for item in frames(proc):
+    try:pending.get_nowait()
+    except queue.Empty:pass
+    pending.put_nowait(item)
+  finally:done.set()
+ threading.Thread(target=pump,daemon=True).start()
+ while not done.is_set() or not pending.empty():
+  # Aborting a stalled stream should also release its camera connection.
+  if select.select([connection],[],[],0)[0]:return
+  try:item=pending.get(timeout=.4)
+  except queue.Empty:continue
+  yield item
+
 host='127.0.0.1:8260'
 lock=threading.Lock()
 class App(BaseHTTPRequestHandler):
@@ -112,7 +133,7 @@ class App(BaseHTTPRequestHandler):
   if self.path=='/':return self.reply(Path(__file__).with_name('index.html').read_bytes().replace(b'{{CAMERA_IP}}',ip.encode()),'text/html; charset=utf-8')
   if self.path=='/still':
    proc=video('8')
-   timer=threading.Timer(12,proc.kill)
+   timer=threading.Timer(35,proc.kill)
    timer.start()
    try:
     result=next(frames(proc),None)
@@ -124,13 +145,15 @@ class App(BaseHTTPRequestHandler):
     proc.kill()
     proc.wait()
    return
-  if self.path not in ['/live/1','/live/2']:return self.send_error(404)
+  if self.path not in ['/live/1','/live/2','/live/vpn']:return self.send_error(404)
   self.connection.settimeout(6)
-  proc=video(self.path[-1])
+  mode=self.path.split('/')[-1]
+  proc=video(mode)
   try:
    import struct
    self.reply(b'','application/octet-stream')
-   for frame,stamp in frames(proc):
+   for frame,stamp in latest(proc,self.connection):
+    if mode=='vpn':frame=unwrap_still(frame)
     self.wfile.write(struct.pack('!Id',len(frame),stamp/1000)+frame)
   except OSError:pass
   finally:

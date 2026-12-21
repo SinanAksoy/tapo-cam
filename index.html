@@ -8,8 +8,8 @@
 #screen:fullscreen #flipBar{position:absolute;bottom:12px;left:12px;max-width:calc(100% - 85px)}
 #screen:fullscreen{border-radius:0;margin:0}
 </style><main>
-<header><div><small>LOCAL MONITOR · REV 2.3</small><h1>Tapo C260</h1></div><small>{{CAMERA_IP}}</small></header>
-<section><div><article><div class=row><div><button id=videoTab class=active>Video</button> <button id=stillTab>Still image</button></div><div id=quality><button id=low class=active>720p</button> <button id=high>4K</button></div></div>
+<header><div><small>LOCAL MONITOR · REV 2.4</small><h1>Tapo C260</h1></div><small>{{CAMERA_IP}}</small></header>
+<section><div><article><div class=row><div><button id=videoTab class=active>Video</button> <button id=stillTab>Still image</button></div><div id=quality><button id=vpn title="Low bandwidth · stream8 · about 1 fps">VPN</button> <button id=low class=active>720p</button> <button id=high>4K</button></div></div>
 <div id=screen><canvas></canvas><img hidden id=photo alt=""><div id=notice>Connecting…</div><button id=full aria-label="Toggle fullscreen" title="Fullscreen">⛶</button></div>
 <div class=row id=orientation style="margin-bottom:14px"><small>PREVIEW</small>
 <div id=flipBar role=group aria-label="Preview orientation">
@@ -88,48 +88,91 @@ $('capture').onclick=async()=>{
  }catch{$('error').textContent='Stream 8 capture failed. Try again.'}
  finally{$('capture').disabled=false;$('capture').textContent='Capture still'}
 }
-async function live(n){
+let retryTimer
+const profiles={1:'4K',2:'720p',vpn:'VPN · JPEG'}
+function choose(n){
+ try{localStorage.setItem('c260.mode',String(n))}catch{}
+ live(n)
+}
+async function live(n,failures=0,reason=''){
+ clearTimeout(retryTimer)
  session?.abort()
  const controller=session=new AbortController()
- source=n;lastVideo=0;clock()
- $('low').classList.toggle('active',n===2)
- $('high').classList.toggle('active',n===1)
- $('notice').textContent='Connecting…'
- $('feed').textContent='Stream '+n
- canvas.width=1
- let timer
- function arm(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),12000)}
+ if(source!==n || !failures){canvas.width=1;lastVideo=0;if(!still)clock()}
+ source=n
+ for(const [id,value] of [['low',2],['high',1],['vpn','vpn']]){
+  $(id).classList.toggle('active',n===value)
+  $(id).setAttribute('aria-pressed',String(n===value))
+ }
+ $('notice').textContent=reason || 'Connecting…'
+ $('feed').textContent=profiles[n]+' · Connecting'
+ let timer,warn,started=0,baseLag=Infinity,slowSince=0,fallingBehind=false
+ function arm(first=false){
+  clearTimeout(timer);clearTimeout(warn)
+  warn=setTimeout(()=>{$('notice').textContent=first?'Still connecting…':'Waiting for a new frame…'},first?8000:5000)
+  timer=setTimeout(()=>controller.abort(),first?35000:22000)
+ }
  try{
- arm()
- const reader=(await fetch('/live/'+n,{signal:controller.signal})).body.getReader()
- let buffer=new Uint8Array()
- while(true){
- const {value,done}=await reader.read()
- if(done)throw Error()
- const data=new Uint8Array(buffer.length+value.length)
- data.set(buffer);data.set(value,buffer.length)
- let offset=0
- while(data.length-offset>=12){
- const header=new DataView(data.buffer,offset,12)
- const length=header.getUint32(0),ms=header.getFloat64(4)
- if(length>16000000)throw Error()
- if(data.length-offset<length+12)break
- const frame=await createImageBitmap(new Blob([data.subarray(offset+12,offset+12+length)],{type:'image/jpeg'}))
- offset+=12+length
- if(session!==controller){frame.close();return}
- if(canvas.width!==frame.width){canvas.width=frame.width;canvas.height=frame.height}
- ctx.drawImage(frame,0,0);frame.close()
- $('notice').textContent=''
- $('feed').textContent='● Stream '+n+' · '+canvas.width+' × '+canvas.height
- lastVideo=ms;if(!still)clock()
- arm()
- }
- buffer=data.slice(offset)
- }
- }catch{controller.abort();if(session===controller){$('notice').textContent='Stream interrupted · Reconnect';$('feed').textContent='Offline';canvas.width=1;lastVideo=0;if(!still)$('stamp').textContent='—'}}
- finally{clearTimeout(timer)}
+  arm(true)
+  const response=await fetch('/live/'+n,{signal:controller.signal})
+  if(!response.ok)throw Error()
+  const reader=response.body.getReader()
+  let buffer=new Uint8Array()
+  while(true){
+   const {value,done}=await reader.read()
+   if(done)throw Error()
+   const data=new Uint8Array(buffer.length+value.length)
+   data.set(buffer);data.set(value,buffer.length)
+   let offset=0,jpeg,ms
+   // Ignore superseded complete frames in a burst, keeping time and JPEG paired.
+   while(data.length-offset>=12){
+    const header=new DataView(data.buffer,offset,12)
+    const length=header.getUint32(0)
+    if(length>16000000||!length)throw Error()
+    if(data.length-offset<length+12)break
+    ms=header.getFloat64(4)
+    jpeg=data.subarray(offset+12,offset+12+length)
+    offset+=12+length
+   }
+   buffer=data.slice(offset)
+   if(!jpeg)continue
+   let frame
+   try{frame=await createImageBitmap(new Blob([jpeg],{type:'image/jpeg'}))}
+   catch{continue}
+   if(session!==controller||controller.signal.aborted){frame.close();throw Error()}
+   if(canvas.width!==frame.width||canvas.height!==frame.height){canvas.width=frame.width;canvas.height=frame.height}
+   ctx.drawImage(frame,0,0);frame.close()
+   $('notice').textContent=''
+   $('feed').textContent='● '+profiles[n]+' · '+canvas.width+' × '+canvas.height
+   lastVideo=ms;if(!still)clock()
+   arm()
+   const now=performance.now()
+   if(!started)started=now
+   if(now-started>15000)failures=0
+   // Use growth in delay, independent of any fixed camera clock offset.
+   if(ms && n!=='vpn'){
+    const lag=now-ms
+    baseLag=Math.min(baseLag,lag)
+    if(lag-baseLag>5000){
+     slowSince ||= now
+     if(now-slowSince>4000){fallingBehind=true;throw Error()}
+    }else slowSince=0
+   }
+  }
+ }catch{
+  controller.abort()
+  if(session!==controller)return
+  failures++
+  const reduce=n!=='vpn' && (fallingBehind||failures>=2)
+  const next=reduce?(n===1?2:'vpn'):n
+  const seconds=reduce?1:Math.min(15,2**Math.min(4,failures))
+  $('notice').textContent=reduce?'Slow connection · Switching to '+profiles[next]:'Interrupted · Retrying in '+seconds+'s'
+  $('feed').textContent=profiles[n]+' · Paused'
+  retryTimer=setTimeout(()=>live(next,reduce?0:failures),seconds*1000)
+ }finally{clearTimeout(timer);clearTimeout(warn)}
 }
-$('low').onclick=()=>live(2);$('high').onclick=()=>live(1);$('retry').onclick=()=>live(source)
+$('low').onclick=()=>choose(2);$('high').onclick=()=>choose(1);$('vpn').onclick=()=>choose('vpn')
+$('retry').onclick=()=>live(source)
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('screen').requestFullscreen()
 async function api(op,data={}){
  const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...data})})
@@ -147,7 +190,7 @@ async function poll(){
  try{pos=await api('status');$('position').textContent='X '+fmt(pos.x)+'  Y '+fmt(pos.y)
  if(!initialized){copy();initialized=true;$('go').disabled=false}}
  catch{$('position').textContent='Unavailable';pos=null}
- setTimeout(poll,900)
+ setTimeout(poll,source==='vpn'?3000:900)
 }
 async function move(op,x,y){
  if(busy&&op!=='stop')return
@@ -188,5 +231,7 @@ async function imageSettings(save=false){
  finally{$('refresh').disabled=false}
 }
 $('refresh').onclick=()=>imageSettings();$('apply').onclick=()=>imageSettings(true)
-live(2);poll();imageSettings()
+let preferred='2'
+try{preferred=localStorage.getItem('c260.mode')}catch{}
+live(preferred==='vpn'?'vpn':preferred==='1'?1:2);poll();imageSettings()
 </script></html>

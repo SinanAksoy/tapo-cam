@@ -1,6 +1,6 @@
 [project]
 name = "tapo-cam"
-version = "2.3.0"
+version = "2.4.0"
 requires-python = ">=3.12,<3.13"
 dependencies = ["av==19.1.0"]
 

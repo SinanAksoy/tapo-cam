@@ -1,6 +1,6 @@
 # Tapo C260 local monitor
 
-Rev 2.3 runs on Windows x64, Linux and macOS. Install **uv** once. It manages Python 3.12 and the pinned PyAV wheel with FFmpeg libraries. No separate Python, MSYS2, pacman, compiler or FFmpeg installation is required.
+Rev 2.4 runs on Windows x64, Linux and macOS. Install **uv** once. It manages Python 3.12 and the pinned PyAV wheel with FFmpeg libraries. No separate Python, MSYS2, pacman, compiler or FFmpeg installation is required.
 
 ## Windows quick start
 
@@ -30,11 +30,17 @@ Open http://127.0.0.1:8260 if the browser does not open automatically. Keep the 
 
 Run `uv run --locked camera.py --check` or add `--check` to your launcher. A temporary loopback RTSP server sends generated H.264, H.265 and JPEG frames with a known RTCP clock. The check exercises video decoding, sampling, timestamp mapping, still repair and pixel variation. It does not access your camera.
 
+## Slow VPN connections
+
+Choose **VPN** in the Video tab for the C260's continuous 640 × 360 JPEG stream (stream8, approximately one frame per second). This uses the camera's smaller feed instead of discarding 720p frames after they cross the network. No camera settings change. The browser remembers your explicit selection. Select 720p or 4K again for smoother motion.
+
+The player retries after interruptions. Two consecutive short failures or sustained growth in RTCP-derived lag step playback down from 4K to 720p and then VPN. The player keeps the newest waiting frame locally. A paused image is marked during reconnect. If the link cannot carry even stream8 continuously, use Capture still for individual images. The camera's own encoding rate and VPN throughput limit what the player can recover.
+
 ## Controls
 
 - Flip horizontal mirrors left and right. Flip vertical swaps top and bottom. Use both for a 180° rotation. The toggles also work in fullscreen and persist in this browser across tabs and reloads. Press each active button again to reset it. They leave the downloaded JPEG, camera settings and physical movement directions unchanged.
 
-- Video starts at 720p (stream2, up to 15 fps). Choose 4K for stream1 at up to 6 fps. Both use local JPEG conversion without audio. Use the fullscreen button or Reconnect as needed.
+- Video defaults to 720p (stream2, up to 15 fps). Choose 4K for stream1 at up to 6 fps. Both use local JPEG conversion without audio. Use the fullscreen button or Reconnect as needed.
 - Capture still opens stream8 and displays its 640 × 360 JPEG. The Still image tab retains the latest capture until you reload or close the page. Save JPEG downloads a copy. The still can differ from the live frame when you clicked.
 - Frame time is derived from RTCP sender reports and presentation timestamps, displayed in your browser's time zone. Milliseconds indicate display precision. Clock drift and buffering can affect the apparent delay. The app waits for camera timing without substituting computer receipt time.
 - Arrow buttons request relative steps. Use current copies measured X/Y into the absolute target. Both axes range from −1 to +1. Degree calibration is unavailable.
