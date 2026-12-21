@@ -1,0 +1,8 @@
+[project]
+name = "tapo-cam"
+version = "2.3.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["av==19.1.0"]
+
+[tool.uv]
+no-build = true

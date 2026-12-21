@@ -1,10 +1,15 @@
 import http.client as h, xml.etree.ElementTree as E,datetime,os,base64,hashlib
-import getpass,subprocess,threading,json,webbrowser,time,sys,math
+import getpass,subprocess,threading,json,webbrowser,sys
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
 from ipaddress import IPv4Address
 from xml.sax.saxutils import escape
+
+if __name__ == '__main__' and sys.argv[1:] == ['--check']:
+ import runpy
+ runpy.run_module('smoke', run_name='__main__')
+ raise SystemExit(0)
 
 ip=str(IPv4Address(os.environ.get('TAPO_IP') or input('Camera IPv4 address: ').strip()))
 username=os.environ.get('TAPO_USER') or input('Camera username: ').strip()
@@ -56,7 +61,7 @@ def control(d):
 
 def video(n):
  url=f'rtsp://{quote(username,safe="")}:{quote(password,safe="")}@{ip}:554/stream{n}'
- proc=subprocess.Popen([str(Path(__file__).resolve().with_name('bridge.exe' if os.name=='nt' else 'bridge')),n],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+ proc=subprocess.Popen([sys.executable,str(Path(__file__).resolve().with_name('reader.py')),n],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  proc.stdin.write((url+'\n').encode())
  proc.stdin.close()
  return proc

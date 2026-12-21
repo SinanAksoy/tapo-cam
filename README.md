@@ -1,50 +1,34 @@
 # Tapo C260 local monitor
 
-Rev 2.2 is a browser dashboard for a Tapo C260 on your local network. It uses ONVIF for camera controls and an FFmpeg helper for video and JPEG capture. The same source supports macOS, Linux and Windows x64. Use Python 3.10 or newer and a current Chrome, Edge or Firefox browser.
+Rev 2.3 runs on Windows x64, Linux and macOS. Install **uv** once. It manages Python 3.12 and the pinned PyAV wheel with FFmpeg libraries. No separate Python, MSYS2, pacman, compiler or FFmpeg installation is required.
 
-## Setup
+## Windows quick start
 
-Enable RTSP and ONVIF on the C260 and create a camera account. Extract the entire project into a writable folder or clone the repo. Run commands from that folder.
+1. Open PowerShell and run `winget install --id astral-sh.uv -e`.
+2. [Download the ZIP](https://github.com/SinanAksoy/tapo-cam/archive/refs/heads/main.zip) and **Extract All** into a writable folder. If you already cloned the repo, use `git pull --ff-only` instead.
+3. Double-click **Start.cmd** inside the extracted folder. If Windows cannot find uv, reopen your terminal or sign out and back in.
 
-### Windows 10 or 11 (x64)
+## macOS and Linux
 
-1. Install [Python for Windows](https://www.python.org/downloads/windows/) with the Python launcher or add Python to PATH.
-2. Install [MSYS2](https://www.msys2.org/) at its default location. In **MSYS2 UCRT64** run `pacman -Syu`. If prompted, reopen UCRT64 and repeat the update. Install the matching compiler and libraries with
-
-   ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg
-   ```
-
-3. In Windows Command Prompt run `Start.cmd --check`, then double-click **Start.cmd** to launch. For a custom MSYS2 location set `TAPO_UCRT64` to its ucrt64 folder first. The launcher adds its bin directory to PATH for this session.
-
-### Linux
-
-On Ubuntu 22.04+ or Debian 12+ install
-
-```sh
-sudo apt update
-sudo apt install python3 build-essential pkg-config ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev
-sh start.sh --check
-sh start.sh
-```
-
-For other distributions install equivalent development packages. The browser runs on the same computer as the server.
-
-### macOS
-
-Install Apple Command Line Tools with `xcode-select --install` if needed. With Homebrew installed, run
-
-```sh
-brew install python ffmpeg
-sh Start.command --check
-sh Start.command
-```
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) with your preferred installer. On macOS you can use `brew install uv`. Download and extract the same ZIP or clone this repository. Double-click **Start.command** on macOS or run `sh start.sh` from the project directory on Linux.
 
 ## First launch
 
-The optional `--check` builds the helper and tests generated video and JPEG data without a camera. The launcher builds the helper on every launch. Enter the camera address, username and password in Terminal. The password prompt hides your input. You can also set `TAPO_IP` and `TAPO_USER` in the environment. For unattended use the backend accepts `TAPO_PASSWORD` from the environment. Keep secrets out of shell history and Git.
+You can also start the app on any supported platform from the project folder with
 
-Open http://127.0.0.1:8260 in Chrome if the browser does not open automatically. Keep the terminal open. Press Ctrl+C to stop. Only run one instance at a time.
+```sh
+uv run camera.py
+```
+
+The initial setup needs internet access to obtain any missing runtime files. Later launches reuse the local .venv. If upgrading from 2.2, old bridge executables are unused. On machines without a compatible prebuilt PyAV wheel, installation stops instead of trying to compile FFmpeg.
+
+Enable RTSP and ONVIF on your C260 and set up a camera account. Enter the camera IPv4 address, username and password in the terminal. Password input is hidden. Optional environment variables are `TAPO_IP`, `TAPO_USER` and `TAPO_PASSWORD`. Keep secrets out of Git and shell history.
+
+Open http://127.0.0.1:8260 if the browser does not open automatically. Keep the terminal open and press Ctrl+C to stop. Run only one instance.
+
+### Check without a camera
+
+Run `uv run --locked camera.py --check` or add `--check` to your launcher. A temporary loopback RTSP server sends generated H.264, H.265 and JPEG frames with a known RTCP clock. The check exercises video decoding, sampling, timestamp mapping, still repair and pixel variation. It does not access your camera.
 
 ## Controls
 

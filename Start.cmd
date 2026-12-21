@@ -1,12 +1,14 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-where py >nul 2>nul
+where uv >nul 2>nul
 if errorlevel 1 (
-  python launch.py %*
-) else (
-  py -3 launch.py %*
+  echo Install uv from PowerShell with: winget install --id astral-sh.uv -e
+  echo Then reopen this launcher.
+  if "%~1"=="" pause
+  exit /b 1
 )
+uv run --locked camera.py %*
 if errorlevel 1 (
   if "%~1"=="" pause
   exit /b 1
