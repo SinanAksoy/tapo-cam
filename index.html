@@ -1,0 +1,161 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>C260 • Monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#101416;color:#edf2ef;margin:0;font:14px system-ui;font-variant-numeric:tabular-nums}main{max-width:1600px;margin:auto;padding:3vw}header,.row,label{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:24px}h1,h2{margin:0;font-size:18px;font-weight:600}h1{font-size:23px}small,p,label{color:#a5b3b7;font-size:13px}small{letter-spacing:.09em}section{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}article,aside{border:1px solid #343d40;background:#1b2124;border-radius:18px;padding:18px}button,input{accent-color:#89e6c1;color:inherit;font:inherit;min-width:0}button{background:#303a3e;border:0;border-radius:9px;cursor:pointer;padding:10px 14px}button:hover{background:#475559}button.active,#go{background:#8ce8c6;color:#102821}button:disabled{opacity:.45}#screen{background:black;position:relative;aspect-ratio:16/9;margin:16px 0;border-radius:9px;overflow:hidden}canvas,#photo{width:100%;height:100%;object-fit:contain}#full{position:absolute;bottom:12px;right:12px;background:#111b;color:white;font-size:20px}#notice{position:absolute;top:44%;width:100%;text-align:center}#feed{color:#92e6c3}#pad{display:grid;grid-template-columns:repeat(3,48px);gap:5px;justify-content:center;margin:18px}#pad button{font-size:19px;padding:8px}#pad #stop{color:#ffad96}hr{border:0;border-top:1px solid #364045;margin:18px 0}label{margin:13px 0}input[type=range]{width:100%;flex:1}input[type=number]{width:76px;background:#101618;border:1px solid #39474b;border-radius:6px;padding:6px}output{color:#c1f3e0;font:13px monospace}#image{margin-top:18px}#sliders{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}#msg{color:#ffc294;overflow-wrap:anywhere}#position{font:13px monospace;color:#92e6c3}summary{cursor:pointer;color:#a5b3b7}details{margin:22px 0}p{line-height:1.55} @media(max-width:880px){section,#sliders{grid-template-columns:1fr}article,aside{padding:12px}#image{margin-top:12px}#sliders label{margin:8px 0}}
+[hidden]{display:none!important}.row{flex-wrap:wrap}#clock{background:#101618;padding:12px 14px;border:1px solid #354145;border-radius:10px;margin-bottom:14px}#clock time{font:13px ui-monospace,monospace;color:#b6f4db}#error{color:#ffb195}#save{color:#92e6c3}
+</style><main>
+<header><div><small>LOCAL MONITOR · REV 2.1</small><h1>Tapo C260</h1></div><small>{{CAMERA_IP}}</small></header>
+<section><div><article><div class=row><div><button id=videoTab class=active>Video</button> <button id=stillTab>Still image</button></div><div id=quality><button id=low class=active>720p</button> <button id=high>4K</button></div></div>
+<div id=screen><canvas></canvas><img hidden id=photo alt=""><div id=notice>Connecting…</div><button id=full aria-label="Toggle fullscreen" title="Fullscreen">⛶</button></div>
+<div class=row id=clock><small>CAMERA FRAME · RTCP</small><time id=stamp>—</time></div>
+<div class=row><span id=feed>Stream 2</span><span id=stillInfo hidden></span><div><a id=save hidden download="C260-stream8.jpg">Save JPEG</a> <button id=retry>Reconnect</button> <button id=capture>Capture still</button></div></div><div id=error role=status></div></article>
+<article id=image><div class=row><h2>Image</h2><button id=refresh>Read camera</button></div><div id=sliders></div><div class=row><span id=feedback role=status></span><button id=apply disabled>Apply image</button></div></article></div>
+<aside><div class=row><h2>Pan & tilt</h2><span id=position>Reading…</span></div>
+<div id=pad></div><label>Step<input id=step type=range min=1 max=30 value=5><output></output></label><label>Speed<input id=speed type=range min=5 max=100 value=50><output></output></label>
+<p id=delta>Last request ΔX — · ΔY —</p><hr>
+<div class=row><h2>Absolute</h2><button id=copy>Use current</button></div>
+<label>Pan X<input id=x type=range min=-1 max=1 step=.001><input aria-label="Pan target" id=xn type=number min=-1 max=1 step=.001></label>
+<label>Tilt Y<input id=y type=range min=-1 max=1 step=.001><input aria-label="Tilt target" id=yn type=number min=-1 max=1 step=.001></label>
+<div class=row><small>−1 … +1</small><button id=go disabled>Move to target</button></div>
+<p>Coordinates are normalized. Arrow buttons request one relative step. Actual travel can differ.</p><div id=msg role=alert></div></aside></section>
+<details><summary>Other camera features outside this app</summary><p>Continuous movement, 8 presets, 8 patrol tours, electronic flip, reverse direction, motion and other event subscriptions, analytics rules, audio monitoring and encoder configuration. Local recording could be added. Talkback is unverified. ONVIF reports no zoom space, home position or snapshot URL.</p></details></main>
+<script>
+const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+let source=2,session,still=false,lastVideo=0,lastStill=0
+const local=new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,timeZoneName:'short'})
+function clock(){
+ const ms=still?lastStill:lastVideo
+ $('stamp').textContent=ms?local.format(new Date(ms)):(still?($('photo').hasAttribute('src')?'Unavailable':'—'):'Waiting for sender report…')
+}
+function tab(photo){
+ still=photo
+ for(const id of ['quality','feed','retry','notice'])$(id).hidden=photo
+ canvas.hidden=photo
+ $('photo').hidden=$('stillInfo').hidden=!photo
+ $('save').hidden=!photo||!$('photo').hasAttribute('src')
+ $('videoTab').classList.toggle('active',!photo)
+ $('stillTab').classList.toggle('active',photo)
+ $('videoTab').setAttribute('aria-pressed',!photo)
+ $('stillTab').setAttribute('aria-pressed',photo)
+ clock()
+}
+$('videoTab').onclick=()=>tab(false)
+$('stillTab').onclick=()=>tab(true)
+$('capture').onclick=async()=>{
+ $('capture').disabled=true
+ $('capture').textContent='Capturing…'
+ $('error').textContent=''
+ try{
+  const r=await fetch('/still')
+  if(!r.ok)throw Error()
+  const data=await r.json(),img=new Image()
+  img.src='data:image/jpeg;base64,'+data.jpeg
+  await img.decode()
+  $('photo').src=$('save').href=img.src
+  $('stillInfo').textContent='Stream 8 · '+img.naturalWidth+' × '+img.naturalHeight
+  lastStill=data.ms
+  tab(true)
+ }catch{$('error').textContent='Stream 8 capture failed. Try again.'}
+ finally{$('capture').disabled=false;$('capture').textContent='Capture still'}
+}
+async function live(n){
+ session?.abort()
+ const controller=session=new AbortController()
+ source=n;lastVideo=0;clock()
+ $('low').classList.toggle('active',n===2)
+ $('high').classList.toggle('active',n===1)
+ $('notice').textContent='Connecting…'
+ $('feed').textContent='Stream '+n
+ canvas.width=1
+ let timer
+ function arm(){clearTimeout(timer);timer=setTimeout(()=>controller.abort(),12000)}
+ try{
+ arm()
+ const reader=(await fetch('/live/'+n,{signal:controller.signal})).body.getReader()
+ let buffer=new Uint8Array()
+ while(true){
+ const {value,done}=await reader.read()
+ if(done)throw Error()
+ const data=new Uint8Array(buffer.length+value.length)
+ data.set(buffer);data.set(value,buffer.length)
+ let offset=0
+ while(data.length-offset>=12){
+ const header=new DataView(data.buffer,offset,12)
+ const length=header.getUint32(0),ms=header.getFloat64(4)
+ if(length>16000000)throw Error()
+ if(data.length-offset<length+12)break
+ const frame=await createImageBitmap(new Blob([data.subarray(offset+12,offset+12+length)],{type:'image/jpeg'}))
+ offset+=12+length
+ if(session!==controller){frame.close();return}
+ if(canvas.width!==frame.width){canvas.width=frame.width;canvas.height=frame.height}
+ ctx.drawImage(frame,0,0);frame.close()
+ $('notice').textContent=''
+ $('feed').textContent='● Stream '+n+' · '+canvas.width+' × '+canvas.height
+ lastVideo=ms;if(!still)clock()
+ arm()
+ }
+ buffer=data.slice(offset)
+ }
+ }catch{controller.abort();if(session===controller){$('notice').textContent='Stream interrupted · Reconnect';$('feed').textContent='Offline';canvas.width=1;lastVideo=0;if(!still)$('stamp').textContent='—'}}
+ finally{clearTimeout(timer)}
+}
+$('low').onclick=()=>live(2);$('high').onclick=()=>live(1);$('retry').onclick=()=>live(source)
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('screen').requestFullscreen()
+async function api(op,data={}){
+ const r=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...data})})
+ const z=await r.json();if(!r.ok)throw Error(z.error);return z
+}
+let pos,busy=false,initialized=false
+const axes=['x','y'],fmt=v=>v.toFixed(3)
+for(const a of axes){
+ $(a).oninput=()=>$(a+'n').value=fmt(+$(a).value)
+ $(a+'n').oninput=()=>$(a).value=$(a+'n').value
+}
+function copy(){if(pos)for(const a of axes){$(a).value=pos[a];$(a).oninput()}}
+$('copy').onclick=copy
+async function poll(){
+ try{pos=await api('status');$('position').textContent='X '+fmt(pos.x)+'  Y '+fmt(pos.y)
+ if(!initialized){copy();initialized=true;$('go').disabled=false}}
+ catch{$('position').textContent='Unavailable';pos=null}
+ setTimeout(poll,900)
+}
+async function move(op,x,y){
+ if(busy&&op!=='stop')return
+ busy=true;$('msg').textContent=''
+ try{await api(op,{x,y,speed:$('speed').value/100})
+ if(op==='relative')$('delta').textContent='Last request ΔX '+fmt(x)+' · ΔY '+fmt(y)}
+ catch(e){$('msg').textContent=e.message}
+ finally{busy=false}
+}
+$('go').onclick=()=>{
+ if(axes.some(a=>!$(a+'n').value||!$(a+'n').reportValidity()))return
+ move('absolute',+$('xn').value,+$('yn').value)
+}
+;[...'↖↑↗←■→↙↓↘'].forEach((icon,i)=>{
+ const b=document.createElement('button');b.textContent=icon
+ b.title=['Up left','Up','Up right','Left','Stop','Right','Down left','Down','Down right'][i]
+ if(i===4)b.id='stop'
+ b.onclick=()=>{const step=$('step').value/100;move(i===4?'stop':'relative',(i%3-1)*step,(1-Math.floor(i/3))*step)}
+ $('pad').append(b)
+})
+const keys=['Brightness','ColorSaturation','Contrast','Sharpness']
+for(const k of keys)$('sliders').insertAdjacentHTML('beforeend','<label>'+k.replace('Color','')+'<input disabled type=range min=0 max=100 id='+k+'><output></output></label>')
+for(const el of document.querySelectorAll('label input + output')){
+ const r=el.previousElementSibling
+ r.oninput=()=>el.value=r.id==='step'?fmt(r.value/100):r.value+(r.id==='speed'?'%':'')
+ r.oninput()
+}
+async function imageSettings(save=false){
+ $('apply').disabled=$('refresh').disabled=true
+ $('feedback').textContent='Reading…'
+ try{
+ const values=Object.fromEntries(keys.map(k=>[k,+$(k).value]))
+ const data=await api(save?'set':'image',values)
+ for(const k of keys){$(k).disabled=false;$(k).value=data[k];$(k).oninput()}
+ $('feedback').textContent=save?(keys.every(k=>data[k]===values[k])?'Applied and verified':'Camera returned different values'):'Camera values'
+ $('apply').disabled=false
+ }catch(e){$('feedback').textContent=e.message}
+ finally{$('refresh').disabled=false}
+}
+$('refresh').onclick=()=>imageSettings();$('apply').onclick=()=>imageSettings(true)
+live(2);poll();imageSettings()
+</script></html>
