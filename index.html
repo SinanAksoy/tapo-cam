@@ -2,10 +2,20 @@
 <style>
 *{box-sizing:border-box}body{background:#101416;color:#edf2ef;margin:0;font:14px system-ui;font-variant-numeric:tabular-nums}main{max-width:1600px;margin:auto;padding:3vw}header,.row,label{display:flex;align-items:center;justify-content:space-between;gap:10px}header{margin-bottom:24px}h1,h2{margin:0;font-size:18px;font-weight:600}h1{font-size:23px}small,p,label{color:#a5b3b7;font-size:13px}small{letter-spacing:.09em}section{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}article,aside{border:1px solid #343d40;background:#1b2124;border-radius:18px;padding:18px}button,input{accent-color:#89e6c1;color:inherit;font:inherit;min-width:0}button{background:#303a3e;border:0;border-radius:9px;cursor:pointer;padding:10px 14px}button:hover{background:#475559}button.active,#go{background:#8ce8c6;color:#102821}button:disabled{opacity:.45}#screen{background:black;position:relative;aspect-ratio:16/9;margin:16px 0;border-radius:9px;overflow:hidden}canvas,#photo{width:100%;height:100%;object-fit:contain}#full{position:absolute;bottom:12px;right:12px;background:#111b;color:white;font-size:20px}#notice{position:absolute;top:44%;width:100%;text-align:center}#feed{color:#92e6c3}#pad{display:grid;grid-template-columns:repeat(3,48px);gap:5px;justify-content:center;margin:18px}#pad button{font-size:19px;padding:8px}#pad #stop{color:#ffad96}hr{border:0;border-top:1px solid #364045;margin:18px 0}label{margin:13px 0}input[type=range]{width:100%;flex:1}input[type=number]{width:76px;background:#101618;border:1px solid #39474b;border-radius:6px;padding:6px}output{color:#c1f3e0;font:13px monospace}#image{margin-top:18px}#sliders{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}#msg{color:#ffc294;overflow-wrap:anywhere}#position{font:13px monospace;color:#92e6c3}summary{cursor:pointer;color:#a5b3b7}details{margin:22px 0}p{line-height:1.55} @media(max-width:880px){section,#sliders{grid-template-columns:1fr}article,aside{padding:12px}#image{margin-top:12px}#sliders label{margin:8px 0}}
 [hidden]{display:none!important}.row{flex-wrap:wrap}#clock{background:#101618;padding:12px 14px;border:1px solid #354145;border-radius:10px;margin-bottom:14px}#clock time{font:13px ui-monospace,monospace;color:#b6f4db}#error{color:#ffb195}#save{color:#92e6c3}
+#screen canvas,#screen #photo{transform:scale(var(--sx,1),var(--sy,1));display:block}
+#flipBar{display:flex;gap:6px;flex-wrap:wrap}
+#flipBar button{font-size:13px;padding:8px 11px}
+#screen:fullscreen #flipBar{position:absolute;bottom:12px;left:12px;max-width:calc(100% - 85px)}
+#screen:fullscreen{border-radius:0;margin:0}
 </style><main>
-<header><div><small>LOCAL MONITOR · REV 2.1</small><h1>Tapo C260</h1></div><small>{{CAMERA_IP}}</small></header>
+<header><div><small>LOCAL MONITOR · REV 2.2</small><h1>Tapo C260</h1></div><small>{{CAMERA_IP}}</small></header>
 <section><div><article><div class=row><div><button id=videoTab class=active>Video</button> <button id=stillTab>Still image</button></div><div id=quality><button id=low class=active>720p</button> <button id=high>4K</button></div></div>
 <div id=screen><canvas></canvas><img hidden id=photo alt=""><div id=notice>Connecting…</div><button id=full aria-label="Toggle fullscreen" title="Fullscreen">⛶</button></div>
+<div class=row id=orientation style="margin-bottom:14px"><small>PREVIEW</small>
+<div id=flipBar role=group aria-label="Preview orientation">
+<button id=flipX aria-pressed=false>↔ Flip horizontal</button>
+<button id=flipY aria-pressed=false>↕ Flip vertical</button>
+</div></div>
 <div class=row id=clock><small>CAMERA FRAME · RTCP</small><time id=stamp>—</time></div>
 <div class=row><span id=feed>Stream 2</span><span id=stillInfo hidden></span><div><a id=save hidden download="C260-stream8.jpg">Save JPEG</a> <button id=retry>Reconnect</button> <button id=capture>Capture still</button></div></div><div id=error role=status></div></article>
 <article id=image><div class=row><h2>Image</h2><button id=refresh>Read camera</button></div><div id=sliders></div><div class=row><span id=feedback role=status></span><button id=apply disabled>Apply image</button></div></article></div>
@@ -17,9 +27,30 @@
 <label>Tilt Y<input id=y type=range min=-1 max=1 step=.001><input aria-label="Tilt target" id=yn type=number min=-1 max=1 step=.001></label>
 <div class=row><small>−1 … +1</small><button id=go disabled>Move to target</button></div>
 <p>Coordinates are normalized. Arrow buttons request one relative step. Actual travel can differ.</p><div id=msg role=alert></div></aside></section>
-<details><summary>Other camera features outside this app</summary><p>Continuous movement, 8 presets, 8 patrol tours, electronic flip, reverse direction, motion and other event subscriptions, analytics rules, audio monitoring and encoder configuration. Local recording could be added. Talkback is unverified. ONVIF reports no zoom space, home position or snapshot URL.</p></details></main>
+<details><summary>Other camera features outside this app</summary><p>Continuous movement, 8 presets, 8 patrol tours, camera-side electronic flip, reverse direction, motion and other event subscriptions, analytics rules, audio monitoring and encoder configuration. Local recording could be added. Talkback is unverified. ONVIF reports no zoom space, home position or snapshot URL.</p></details></main>
 <script>
 const $=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+// One preview orientation for both tabs. Keep the raw JPEG and PTZ axes untouched.
+for (const axis of ['X','Y']) {
+ const button=$('flip'+axis)
+ function apply(on) {
+  button.classList.toggle('active',on)
+  button.setAttribute('aria-pressed',String(on))
+  $('screen').style.setProperty('--s'+axis.toLowerCase(),on?'-1':'1')
+ }
+ let saved=false
+ try { saved=localStorage.getItem('c260.flip'+axis)==='true' } catch {}
+ apply(saved)
+ button.onclick=()=>{
+  const on=button.getAttribute('aria-pressed')!=='true'
+  apply(on)
+  try { localStorage.setItem('c260.flip'+axis,String(on)) } catch {}
+ }
+}
+document.addEventListener('fullscreenchange',()=>{
+ const target=document.fullscreenElement===$('screen')?'screen':'orientation'
+ $(target).append($('flipBar'))
+})
 let source=2,session,still=false,lastVideo=0,lastStill=0
 const local=new Intl.DateTimeFormat('en-GB',{year:'numeric',month:'short',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3,timeZoneName:'short'})
 function clock(){

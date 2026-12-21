@@ -18,7 +18,7 @@ def call(s,m,a='',path=None):
  ns='http://www.onvif.org/'+('ver20' if s in ['ptz','imaging','analytics'] else 'ver10')+'/'+s+'/wsdl'
  w='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-'
  x=f"""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:u="{w}wssecurity-utility-1.0.xsd" xmlns:w="{w}wssecurity-secext-1.0.xsd" xmlns:p="{ns}" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Header><w:Security s:mustUnderstand="1"><w:UsernameToken><w:Username>{escape(username)}</w:Username><w:Password Type="{w}username-token-profile-1.0#PasswordDigest">{d}</w:Password><w:Nonce EncodingType="{w}soap-message-security-1.0#Base64Binary">{b(n)}</w:Nonce><u:Created>{t}</u:Created></w:UsernameToken></w:Security></s:Header><s:Body><p:{m}>{a}</p:{m}></s:Body></s:Envelope>"""
- c=h.HTTPConnection(ip,2020,timeout=4);c.request('POST','/onvif/service',x,{'Content-Type':f'application/soap+xml; charset=utf-8; action="{ns}/{m}"'})
+ c=h.HTTPConnection(ip,2020,timeout=4);c.request('POST','/onvif/service',x.encode('utf-8'),{'Content-Type':f'application/soap+xml; charset=utf-8; action="{ns}/{m}"'})
  r=c.getresponse();z=E.fromstring(r.read())
  for e in z.iter():e.tag=e.tag.split('}')[-1]
  result=z.find('Body')[0]
@@ -56,7 +56,7 @@ def control(d):
 
 def video(n):
  url=f'rtsp://{quote(username,safe="")}:{quote(password,safe="")}@{ip}:554/stream{n}'
- proc=subprocess.Popen([str(Path(__file__).resolve().with_name('bridge')),n],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+ proc=subprocess.Popen([str(Path(__file__).resolve().with_name('bridge.exe' if os.name=='nt' else 'bridge')),n],stdin=subprocess.PIPE,stdout=subprocess.PIPE)
  proc.stdin.write((url+'\n').encode())
  proc.stdin.close()
  return proc
@@ -135,7 +135,7 @@ class App(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
  server=ThreadingHTTPServer(('127.0.0.1',8260),App)
- print('Open http://'+host+'  ·  Ctrl+C to stop')
+ print('Open http://'+host+'  -  Ctrl+C to stop')
  webbrowser.open('http://'+host)
  try:server.serve_forever()
  except KeyboardInterrupt:pass

@@ -3,6 +3,11 @@
 #include <libavutil/time.h>
 #include <libswscale/swscale.h>
 #include <stdio.h>
+#include <stdlib.h>
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#endif
 #include <string.h>
 #define CHECK(expr) do { int rc=(expr); if(rc<0){fprintf(stderr,"line %d %d\n",__LINE__,rc);return 2;} } while(0)
 
@@ -13,6 +18,11 @@ static void emit(AVPacket *jpeg, int64_t stamp) {
 }
 
 int main(int argc,char **argv){
+#ifdef _WIN32
+    // Prevent CRLF translation from corrupting JPEG bytes or frame headers.
+    if (_setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
+#endif
+    CHECK(avformat_network_init());
     char url[2048];
     if(argc!=2 || !fgets(url,sizeof url,stdin)) return 1;
     url[strcspn(url,"\n")]=0;
@@ -24,6 +34,8 @@ int main(int argc,char **argv){
     av_dict_set(&opts,"allowed_media_types","video",0);
     av_dict_set(&opts,"timeout","5000000",0);
     CHECK(avformat_open_input(&fmt,url,NULL,&opts));
+    int fixture=strncmp(url,"rtsp://",7)!=0;
+    if(fixture) CHECK(avformat_find_stream_info(fmt,NULL));
     int idx=av_find_best_stream(fmt,AVMEDIA_TYPE_VIDEO,-1,-1,NULL,0);
     CHECK(idx);
     AVStream *st=fmt->streams[idx];
@@ -35,12 +47,13 @@ int main(int argc,char **argv){
     AVFrame *frame=av_frame_alloc(),*dst=av_frame_alloc();
     AVCodecContext *enc=NULL;
     struct SwsContext *scale=NULL;
+    int64_t frame_number=0;
     int64_t next=AV_NOPTS_VALUE,begin=av_gettime_relative();
     while(av_read_frame(fmt,pkt)>=0){
         if(pkt->stream_index!=idx){av_packet_unref(pkt);continue;}
         int64_t origin=fmt->start_time_realtime;
         if(still){
-            if(origin!=AV_NOPTS_VALUE || av_gettime_relative()-begin>5500000){
+            if(fixture || origin!=AV_NOPTS_VALUE || av_gettime_relative()-begin>5500000){
                 int64_t stamp=origin==AV_NOPTS_VALUE || pkt->pts==AV_NOPTS_VALUE ? 0 :
                     origin+av_rescale_q(pkt->pts,st->time_base,AV_TIME_BASE_Q);
                 emit(pkt,stamp);
@@ -74,8 +87,14 @@ int main(int argc,char **argv){
                 CHECK(av_frame_get_buffer(dst,32));
             }
             CHECK(av_frame_make_writable(dst));
-            CHECK(sws_scale_frame(scale=scale?scale:sws_alloc_context(),dst,frame));
-            dst->pts=enc->frame_num;
+            // The classic scaler API also works with Debian's FFmpeg 5.
+            scale=sws_getCachedContext(scale,frame->width,frame->height,frame->format,
+                                       dst->width,dst->height,dst->format,
+                                       SWS_BILINEAR,NULL,NULL,NULL);
+            if(!scale) return 2;
+            CHECK(sws_scale(scale,(const uint8_t *const *)frame->data,frame->linesize,
+                            0,frame->height,dst->data,dst->linesize));
+            dst->pts=frame_number++;
             CHECK(avcodec_send_frame(enc,dst));
             CHECK(avcodec_receive_packet(enc,out));
             emit(out,origin==AV_NOPTS_VALUE || us==AV_NOPTS_VALUE?0:origin+us);
@@ -83,5 +102,6 @@ int main(int argc,char **argv){
         }
     }
     avformat_close_input(&fmt);
+    avformat_network_deinit();
     return 0;
 }

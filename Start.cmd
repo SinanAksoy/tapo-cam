@@ -1,0 +1,13 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+where py >nul 2>nul
+if errorlevel 1 (
+  python launch.py %*
+) else (
+  py -3 launch.py %*
+)
+if errorlevel 1 (
+  if "%~1"=="" pause
+  exit /b 1
+)

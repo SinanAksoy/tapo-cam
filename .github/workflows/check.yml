@@ -1,0 +1,29 @@
+name: Offline camera checks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg pkg-config libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+      - run: ./start.sh --check
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-ffmpeg
+      - name: Locate UCRT64
+        shell: msys2 {0}
+        run: echo "TAPO_UCRT64=$(cygpath -w /ucrt64)" >> "$GITHUB_ENV"
+      - run: Start.cmd --check
+        shell: cmd
